@@ -900,9 +900,6 @@ function nullSupplier(row) {
         };
       }   
       break;
-
-    default:
-      return { status: "PASS", rule: "Null Supplier", message: "" };
   }
 
   switch (trade) {
