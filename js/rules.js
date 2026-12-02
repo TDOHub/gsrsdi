@@ -278,6 +278,18 @@ function checkPharmacy(row) {
 
   const validSubChannels = [];
 
+  if (
+    (tradeChannel === "[09] Unknown Retailers" ||
+      tradeChannel === "[59] Unknown On-Premise") &&
+    pharmacyFlag === "Y"
+  ) {
+    return {
+      status: "FAIL",
+      rule: "Pharmacy Flag",
+      message: `Pharmacy Flag should not be "Yes" for ${tradeChannel}`,
+    };
+  }
+
   if (validTradeChannels.includes(tradeChannel)) {
 
     // Null Check
