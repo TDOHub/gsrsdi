@@ -160,100 +160,153 @@ function incorrectTrade(row) {
 
 }
 
+// Hardcoded businesses for Exception Code 94Z
+const exception94ZBusinesses = [
+  { name: "Guckenheimer", subChannel: "[C] Concessionaire NA" },
+  { name: "Daves Hot Chicken", subChannel: "[H] Restaurant NA" },
+  { name: "Spark", subChannel: "[D] Hotel NA" },
+  { name: "Bon Appetit", subChannel: "[C] Concessionaire NA" },
+  { name: "Chartwells", subChannel: "[C] Concessionaire NA" },
+];
+
 // Incorrect Exception
 function incorrectException(row) {
-  const trade = row["Local Trade Channel"] || "";
-  const subChannel = row["Local Sub Channel"] || "";
-  const mgName = row["MG Name"] || "";
-  const exception = row["Exception Code"] || "";
+  const trade = (row["Local Trade Channel"] || "").trim();
+  const subChannel = (row["Local Sub Channel"] || "").trim();
+  const mgName = (row["MG Name"] || "").trim();
+  const diName = (row["Name"] || "").trim().toLowerCase();
+  const exception = (row["Exception Code"] || "").trim();
+  const status = (row["Status"] || "").trim();
+
   const validExceptions = ["777798Z", "777794Z", "777793Z", "777791Z"];
 
-  // Valid Exceptions Check
+  // 1. Invalid Exception Code
   if (exception && !validExceptions.includes(exception)) {
     return {
       status: "FAIL",
       rule: "Incorrect Exception",
-      message: `Invalid Exception Code: ${exception}`
+      message: `Invalid Exception Code: ${exception}`,
     };
   }
 
-  // Exception for Inactive/Not Verified
-  if (row["Status"] === "[NA] Inactive/Not Verified") {
+  // 2. Small Grocery - 91Z (FIRST PRIORITY)
+  if (subChannel === "[B] Small Grocery") {
+    if (exception !== "777791Z") {
+      return {
+        status: "FAIL",
+        rule: "Incorrect Exception",
+        message: "Small Grocery must have Exception Code 91Z",
+      };
+    }
+
+    return {
+      status: "PASS",
+      rule: "Incorrect Exception",
+      message: "",
+    };
+  }
+
+  // 91Z cannot be used for other subchannels
+  if (exception === "777791Z") {
+    return {
+      status: "FAIL",
+      rule: "Incorrect Exception",
+      message: "Only Small Grocery can have Exception Code 91Z",
+    };
+  }
+
+  // 3. Inactive/Not Verified - 98Z
+  if (status === "[NA] Inactive/Not Verified") {
     if (exception !== "777798Z") {
       return {
         status: "FAIL",
         rule: "Incorrect Exception",
-        message: "Inactive must have Exception Code 98Z"
+        message: "Inactive must have Exception Code 98Z",
       };
     }
-  }
 
-  // Exception for Small grocery
-  if (subChannel === "[B] Small Grocery" && exception !== "777791Z") {
     return {
-      status: "FAIL",
+      status: "PASS",
       rule: "Incorrect Exception",
-      message: "Small Grocery must have Exception Code 91Z"
-    }
+      message: "",
+    };
   }
 
-  if (subChannel !== "[B] Small Grocery" && exception === "777791Z") {
-    return {
-      status: "FAIL",
-      rule: "Incorrect Exception",
-      message: "Only Small Grocery can have Exception Code 91Z"
-    }
-  }
-
-  // Exception for Unverifiable
-  if (row["Status"] === "[UV] Unverifiable") {
-    if (exception !== "777793Z")
+  // 4. Unverifiable - 93Z
+  if (status === "[UV] Unverifiable") {
+    if (exception !== "777793Z") {
       return {
         status: "FAIL",
         rule: "Incorrect Exception",
         message: "UV must have Exception Code 93Z",
       };
-  }
+    }
 
-  if (exception === "777793Z" && row["Status"] !== "[UV] Unverifiable") {
     return {
-      status: "FAIL",
+      status: "PASS",
       rule: "Incorrect Exception",
-      message: "Exception Code 93Z can only be used for UV status"
+      message: "",
     };
   }
 
-  //Exception for /EM MG
-  if (trade === "[59] Unknown On-Premise") {
-    if (mgName.endsWith("/EM")) {
-      if (exception !== "777794Z") {
-        return {
-          status: "FAIL",
-          rule: "Incorrect Exception",
-          message: `/EM MG must have Exception Code 94Z`
-        };
-      }
-    }
+  // 93Z cannot be used for other statuses
+  if (exception === "777793Z") {
+    return {
+      status: "FAIL",
+      rule: "Incorrect Exception",
+      message: "Exception Code 93Z can only be used for UV status",
+    };
   }
 
-  // Exception for Retail Trade & Non-EM MG
-  if (exception === "777794Z") {
-    if (trade !== "[59] Unknown On-Premise") {
-      return {
-        status: "FAIL",
-        rule: "Incorrect Exception",
-        message: `Retail Trade cannot have Exception Code 94Z`
-      }
-    } else if (!mgName.endsWith("/EM")) {
-      return {
-        status: "FAIL",
-        rule: "Incorrect Exception",
-        message: `Only /EM MG can have Exception Code 94Z`
-      }
-    }
+  // 5. Exception Code 94Z Validation
+
+  const isUnknownOnPremise = trade === "[59] Unknown On-Premise";
+
+  // Check MG Name for /EM
+  const isEMMG = mgName.toUpperCase().endsWith("/EM");
+
+  // 6. Check DI Name + Sub Channel against hardcoded list
+  const businessMatch = exception94ZBusinesses.some((business) => {
+    const nameMatch = diName.includes(business.name.trim().toLowerCase());
+
+    const subChannelMatch = subChannel === business.subChannel;
+
+    return nameMatch && subChannelMatch;
+  });
+
+  // 94Z required when:
+  // Trade is Unknown On-Premise
+  // AND either MG ends with /EM OR DI Name + Sub Channel matches
+  const requires94Z = isUnknownOnPremise && (isEMMG || businessMatch);
+
+  // 7. Required 94Z is missing or incorrect
+  if (requires94Z && exception !== "777794Z") {
+    return {
+      status: "FAIL",
+      rule: "Incorrect Exception",
+      message: isEMMG
+        ? "/EM MG must have Exception Code 94Z"
+        : `Business "${row["Name"]}" must have Exception Code 94Z`,
+    };
   }
-  
-  return { status: "PASS", rule: "Exception Code", message: "" };
+
+  // 8. Incorrectly assigned 94Z
+  if (exception === "777794Z" && !requires94Z) {
+    return {
+      status: "FAIL",
+      rule: "Incorrect Exception",
+      message: !isUnknownOnPremise
+        ? "Only Unknown On-Premise can have Exception Code 94Z"
+        : "Only /EM MG or approved DI businesses can have Exception Code 94Z",
+    };
+  }
+
+  // 9. All validations passed
+  return {
+    status: "PASS",
+    rule: "Incorrect Exception",
+    message: "",
+  };
 }
 
 // Pharmacy Flag
